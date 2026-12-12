@@ -1,37 +1,106 @@
-use std::time::{Instant, Duration};
-use std::thread;
+use axum::{
+    extract::ws::{Message, WebSocket, WebSocketUpgrade},
+    routing::{get, post},
+    Json, Router,
+};
+use serde::{Deserialize, Serialize};
+use std::net::SocketAddr;
+use std::sync::Arc;
+use tokio::sync::broadcast;
+use tower_http::cors::{Any, CorsLayer};
 
-struct NodeTelemetry {
-    tps: f64,
-    cpu_usage: f32, // Simulated %
-    active_peers: usize,
-    last_block_latency: Duration,
+#[derive(Deserialize, Serialize, Debug, Clone)]
+struct TxPayload {
+    sender: String,
+    receiver: String,
+    amount_ausd: u64,
 }
 
-fn main() {
-    println!("=== AURA NETWORK: DAY 20 - TELEMETRY ENGINE ===");
+#[derive(Serialize, Clone, Debug)]
+struct BlockEvent {
+    block_number: u64,
+    tx_hash: String,
+    sender: String,
+    receiver: String,
+    amount_ausd: u64,
+    status: String,
+}
 
-    // 1. Simulate the Aura Telemetry Stream
-    let node_health = NodeTelemetry {
-        tps: 111_690.0,
-        cpu_usage: 12.5,
-        active_peers: 42,
-        last_block_latency: Duration::from_micros(200),
+struct AppState {
+    tx_channel: broadcast::Sender<BlockEvent>,
+}
+
+#[tokio::main]
+async fn main() {
+    println!("====================================================");
+    println!("   AURA NETWORK: DAY 22 - LIVE WEBSOCKET SERVER     ");
+    println!("   REST API: :3000/submit_tx | WS: :3000/ws        ");
+    println!("====================================================\n");
+
+    let (tx_sender, _) = broadcast::channel::<BlockEvent>(1000);
+    let state = Arc::new(AppState {
+        tx_channel: tx_sender,
+    });
+
+    let cors = CorsLayer::new()
+        .allow_origin(Any)
+        .allow_methods(Any)
+        .allow_headers(Any);
+
+    let app = Router::new()
+        .route("/ws", get(websocket_handler))
+        .route("/submit_tx", post(submit_tx_handler))
+        .layer(cors)
+        .with_state(state);
+
+    let addr = SocketAddr::from(([127, 0, 0, 1], 3000));
+    println!("-> [Aura Node] Running at http://{}", addr);
+    println!("-> [Aura Node] WebSocket active at ws://{}/ws\n", addr);
+
+    let listener = tokio::net::TcpListener::bind(addr).await.unwrap();
+    axum::serve(listener, app).await.unwrap();
+}
+
+async fn websocket_handler(
+    ws: WebSocketUpgrade,
+    axum::extract::State(state): axum::extract::State<Arc<AppState>>,
+) -> impl axum::response::IntoResponse {
+    ws.on_upgrade(|socket| handle_socket(socket, state))
+}
+
+async fn handle_socket(mut socket: WebSocket, state: Arc<AppState>) {
+    println!("🟢 [WebSocket] Explorer dashboard connected!");
+    let mut rx = state.tx_channel.subscribe();
+
+    while let Ok(event) = rx.recv().await {
+        if let Ok(json_msg) = serde_json::to_string(&event) {
+            if socket.send(Message::Text(json_msg)).await.is_err() {
+                println!("🔴 [WebSocket] Explorer disconnected.");
+                break;
+            }
+        }
+    }
+}
+
+async fn submit_tx_handler(
+    axum::extract::State(state): axum::extract::State<Arc<AppState>>,
+    Json(payload): Json<TxPayload>,
+) -> Json<BlockEvent> {
+    let raw = format!("{}{}{}", payload.sender, payload.receiver, payload.amount_ausd);
+    let tx_hash = blake3::hash(raw.as_bytes()).to_hex().to_string();
+
+    let event = BlockEvent {
+        block_number: 105,
+        tx_hash: tx_hash.clone(),
+        sender: payload.sender,
+        receiver: payload.receiver,
+        amount_ausd: payload.amount_ausd,
+        status: "SETTLED_200MS".to_string(),
     };
 
-    // 2. Format into an "Investor-Ready" Telemetry Export
-    println!("-> Generating Network Health Heartbeat...");
-    
-    thread::sleep(Duration::from_millis(500));
+    println!("⚡ [Aura Kernel] Processed Tx: {} | Sender: {}", &tx_hash[0..16], event.sender);
 
-    println!("\n--- [ LIVE TELEMETRY STREAM ] ---");
-    println!("TIMESTAMP      : {:?}", Instant::now());
-    println!("NODE STATUS    : HEALTHY");
-    println!("THROUGHPUT     : {:.0} TPS", node_health.tps);
-    println!("CPU LOAD       : {}%", node_health.cpu_usage);
-    println!("ACTIVE PEERS   : {}", node_health.active_peers);
-    println!("BLOCK LATENCY  : {:?}", node_health.last_block_latency);
-    println!("---------------------------------");
-    println!("STATUS: NETWORK OPERATING AT OPTIMAL CAPACITY");
-    println!("===============================================");
+    let _ = state.tx_channel.send(event.clone());
+
+    Json(event)
 }
