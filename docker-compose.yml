@@ -1,0 +1,50 @@
+version: '3.8'
+
+networks:
+  aura-mesh:
+    driver: bridge
+
+services:
+  validator-alpha:
+    build: .
+    container_name: aura-validator-alpha
+    environment:
+      - NODE_ID=Validator_Alpha
+      - PORT=3000
+    ports:
+      - "3001:3000"
+    networks:
+      - aura-mesh
+
+  validator-beta:
+    build: .
+    container_name: aura-validator-beta
+    environment:
+      - NODE_ID=Validator_Beta
+      - PORT=3000
+    ports:
+      - "3002:3000"
+    networks:
+      - aura-mesh
+
+  validator-gamma:
+    build: .
+    container_name: aura-validator-gamma
+    environment:
+      - NODE_ID=Validator_Gamma
+      - PORT=3000
+    ports:
+      - "3003:3000"
+    networks:
+      - aura-mesh
+
+  validator-delta:
+    build: .
+    container_name: aura-validator-delta
+    environment:
+      - NODE_ID=Validator_Delta
+      - PORT=3000
+    ports:
+      - "3004:3000"
+    networks:
+      - aura-mesh
