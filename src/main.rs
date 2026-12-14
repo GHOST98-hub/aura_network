@@ -21,7 +21,7 @@ struct BlockEvent {
     block_number: u64,
     tx_hash: String,
     sender: String,
-    receiver: String,
+    receiver: String, // <--- ADD THIS FIELD
     amount_ausd: u64,
     status: String,
 }
@@ -32,20 +32,12 @@ struct AppState {
 
 #[tokio::main]
 async fn main() {
-    println!("====================================================");
-    println!("   AURA NETWORK: DAY 22 - LIVE WEBSOCKET SERVER     ");
-    println!("   REST API: :3000/submit_tx | WS: :3000/ws        ");
-    println!("====================================================\n");
+    println!("=== AURA NETWORK: DAY 27 - GAS PAYMASTER ===");
 
     let (tx_sender, _) = broadcast::channel::<BlockEvent>(1000);
-    let state = Arc::new(AppState {
-        tx_channel: tx_sender,
-    });
+    let state = Arc::new(AppState { tx_channel: tx_sender });
 
-    let cors = CorsLayer::new()
-        .allow_origin(Any)
-        .allow_methods(Any)
-        .allow_headers(Any);
+    let cors = CorsLayer::new().allow_origin(Any).allow_methods(Any).allow_headers(Any);
 
     let app = Router::new()
         .route("/ws", get(websocket_handler))
@@ -54,9 +46,6 @@ async fn main() {
         .with_state(state);
 
     let addr = SocketAddr::from(([127, 0, 0, 1], 3000));
-    println!("-> [Aura Node] Running at http://{}", addr);
-    println!("-> [Aura Node] WebSocket active at ws://{}/ws\n", addr);
-
     let listener = tokio::net::TcpListener::bind(addr).await.unwrap();
     axum::serve(listener, app).await.unwrap();
 }
@@ -69,16 +58,10 @@ async fn websocket_handler(
 }
 
 async fn handle_socket(mut socket: WebSocket, state: Arc<AppState>) {
-    println!("🟢 [WebSocket] Explorer dashboard connected!");
     let mut rx = state.tx_channel.subscribe();
-
     while let Ok(event) = rx.recv().await {
-        if let Ok(json_msg) = serde_json::to_string(&event) {
-            if socket.send(Message::Text(json_msg)).await.is_err() {
-                println!("🔴 [WebSocket] Explorer disconnected.");
-                break;
-            }
-        }
+        let json_msg = serde_json::to_string(&event).unwrap();
+        let _ = socket.send(Message::Text(json_msg)).await;
     }
 }
 
@@ -92,15 +75,12 @@ async fn submit_tx_handler(
     let event = BlockEvent {
         block_number: 105,
         tx_hash: tx_hash.clone(),
-        sender: payload.sender,
-        receiver: payload.receiver,
+        sender: payload.sender.clone(),
+        receiver: payload.receiver.clone(), // <--- Now matches struct
         amount_ausd: payload.amount_ausd,
         status: "SETTLED_200MS".to_string(),
     };
 
-    println!("⚡ [Aura Kernel] Processed Tx: {} | Sender: {}", &tx_hash[0..16], event.sender);
-
     let _ = state.tx_channel.send(event.clone());
-
     Json(event)
 }
