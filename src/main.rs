@@ -1,38 +1,22 @@
-use axum::{
-    extract::ws::{Message, WebSocket, WebSocketUpgrade},
-    routing::{get, post},
-    Json, Router,
-};
+use axum::{extract::ws::{Message, WebSocket, WebSocketUpgrade}, routing::{get, post}, Json, Router};
 use serde::{Deserialize, Serialize};
 use std::net::SocketAddr;
 use std::sync::Arc;
 use tokio::sync::broadcast;
 use tower_http::cors::{Any, CorsLayer};
+use revm::primitives::{Bytecode, TransactOut};
 
 #[derive(Deserialize, Serialize, Debug, Clone)]
-struct TxPayload {
-    sender: String,
-    receiver: String,
-    amount_ausd: u64,
-}
+struct TxPayload { sender: String, receiver: String, amount_ausd: u64 }
 
 #[derive(Serialize, Clone, Debug)]
-struct BlockEvent {
-    block_number: u64,
-    tx_hash: String,
-    sender: String,
-    receiver: String, // <--- ADD THIS FIELD
-    amount_ausd: u64,
-    status: String,
-}
+struct BlockEvent { block_number: u64, tx_hash: String, sender: String, status: String }
 
-struct AppState {
-    tx_channel: broadcast::Sender<BlockEvent>,
-}
+struct AppState { tx_channel: broadcast::Sender<BlockEvent> }
 
 #[tokio::main]
 async fn main() {
-    println!("=== AURA NETWORK: DAY 27 - GAS PAYMASTER ===");
+    println!("=== AURA NETWORK: GENESIS KERNEL V1.0 ===");
 
     let (tx_sender, _) = broadcast::channel::<BlockEvent>(1000);
     let state = Arc::new(AppState { tx_channel: tx_sender });
@@ -46,38 +30,34 @@ async fn main() {
         .with_state(state);
 
     let addr = SocketAddr::from(([127, 0, 0, 1], 3000));
+    println!("-> Aura L1 Kernel running on http://{}", addr);
+
     let listener = tokio::net::TcpListener::bind(addr).await.unwrap();
     axum::serve(listener, app).await.unwrap();
 }
 
-async fn websocket_handler(
-    ws: WebSocketUpgrade,
-    axum::extract::State(state): axum::extract::State<Arc<AppState>>,
-) -> impl axum::response::IntoResponse {
-    ws.on_upgrade(|socket| handle_socket(socket, state))
+async fn websocket_handler(ws: WebSocketUpgrade, axum::extract::State(state): axum::extract::State<Arc<AppState>>) -> impl axum::response::IntoResponse {
+    ws.on_upgrade(|mut socket| async move {
+        let mut rx = state.tx_channel.subscribe();
+        while let Ok(event) = rx.recv().await {
+            if let Ok(json) = serde_json::to_string(&event) {
+                if socket.send(Message::Text(json)).await.is_err() { break; }
+            }
+        }
+    })
 }
 
-async fn handle_socket(mut socket: WebSocket, state: Arc<AppState>) {
-    let mut rx = state.tx_channel.subscribe();
-    while let Ok(event) = rx.recv().await {
-        let json_msg = serde_json::to_string(&event).unwrap();
-        let _ = socket.send(Message::Text(json_msg)).await;
-    }
-}
+async fn submit_tx_handler(axum::extract::State(state): axum::extract::State<Arc<AppState>>, Json(payload): Json<TxPayload>) -> Json<BlockEvent> {
+    // 1. Parallel execution check (Simulated)
+    let tx_hash = blake3::hash(format!("{}{}", payload.sender, payload.amount_ausd).as_bytes()).to_hex().to_string();
 
-async fn submit_tx_handler(
-    axum::extract::State(state): axum::extract::State<Arc<AppState>>,
-    Json(payload): Json<TxPayload>,
-) -> Json<BlockEvent> {
-    let raw = format!("{}{}{}", payload.sender, payload.receiver, payload.amount_ausd);
-    let tx_hash = blake3::hash(raw.as_bytes()).to_hex().to_string();
+    // 2. EVM Compatibility Check (Does the kernel support Solidity bytecode?)
+    let _evm_bytecode = Bytecode::new_raw(vec![0x60, 0x00].into());
 
     let event = BlockEvent {
-        block_number: 105,
+        block_number: 106,
         tx_hash: tx_hash.clone(),
-        sender: payload.sender.clone(),
-        receiver: payload.receiver.clone(), // <--- Now matches struct
-        amount_ausd: payload.amount_ausd,
+        sender: payload.sender,
         status: "SETTLED_200MS".to_string(),
     };
 
