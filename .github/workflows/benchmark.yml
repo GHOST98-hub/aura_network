@@ -1,0 +1,30 @@
+name: Aura Kernel Benchmark & Test
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  build-and-benchmark:
+    runs-on: ubuntu-latest
+
+    steps:
+    - name: Checkout Repository
+      uses: actions/checkout@v4
+
+    - name: Set up Rust Toolchain (Nightly)
+      uses: dtolnay/rust-toolchain@nightly
+
+    - name: Cache Cargo Dependencies
+      uses: Swatinem/rust-cache@v2
+
+    - name: Run Release Compilation Check
+      run: cargo check --release
+
+    - name: Execute Parallel Execution Benchmark
+      run: |
+        echo "=== STARTING AURA CLOUD BENCHMARK ==="
+        cargo run --release
+        echo "=== BENCHMARK SUCCESSFULLY COMPLETED ==="
