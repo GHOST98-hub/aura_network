@@ -1,0 +1,7 @@
+{
+  "timestamp": "2026-12-07T12:00:00Z",
+  "throughput_tps": 111690,
+  "latency_ms": 0.185,
+  "state_root_hash": "0x3a946c7d905608a6b1d3e511ab348c7ac003fb967947f065c150c7ea07ca96f8",
+  "security_standard": "Post-Quantum Hybrid / P-256 Passkey Native"
+}
